@@ -71,7 +71,7 @@
 <body>
 <header>
   <h1>🧧 お年玉競り</h1>
-  <div class="sub">景品は1から順に競りにかけるよ。ポイントは持ち越し＋毎ラウンド加算。欲しい景品のために温存するもよし。</div>
+  <div class="sub">景品は1から順に高価になっていくよ。ポイントは持ち越し＋毎ラウンド加算。後半の大物のために温存するもよし。</div>
   <span class="badge" id="modeBadge">接続中…</span>
 </header>
 
@@ -149,7 +149,7 @@
         <input type="number" id="bonusInput" min="0" step="10">
       </div>
     </div>
-    <h3>景品（1から順に競り）</h3>
+    <h3>景品（1が一番安く、10が一番高価）</h3>
     <div id="prizeEdit"></div>
     <div class="row">
       <button class="gold" id="saveSettingsBtn">設定を保存</button>
@@ -216,16 +216,16 @@ const PLAYER_KEY = "otoshidama_player_" + ROOM;
 const DEMO_KEY = "otoshidama_demo_state_" + ROOM;
 
 const DEFAULT_PRIZES = [
-  {name:"2026年ワーダイアニメイトくじ B賞 叶羽パーカー", note:""},
-  {name:"GooglePlayカード 10000円分", note:""},
-  {name:"2025年ワーダイDMMくじA賞 蕾抱き枕カバー", note:""},
-  {name:"PayPay 5000円分", note:""},
-  {name:"2025年ワーダイDMMくじB賞 蕾タペストリー", note:""},
-  {name:"ワーダイオンラインくじC賞コンプセット(緋花里、いろは、大黒、静香、ここな、八恵)", note:""},
-  {name:"2028年お年玉イベントチャンス2倍券", note:""},
-  {name:"PayPay 3000円分", note:""},
+  {name:"GooglePlayカード 1500円分", note:""},
   {name:"ポテチ 3000円分(Amazonで贈る)", note:""},
-  {name:"GooglePlayカード 1500円分", note:""}
+  {name:"PayPay 3000円分", note:""},
+  {name:"2028年お年玉イベントチャンス2倍券", note:""},
+  {name:"ワーダイオンラインくじC賞コンプセット(緋花里、いろは、大黒、静香、ここな、八恵)", note:""},
+  {name:"2025年ワーダイDMMくじB賞 蕾タペストリー", note:""},
+  {name:"PayPay 5000円分", note:""},
+  {name:"2025年ワーダイDMMくじA賞 蕾抱き枕カバー", note:""},
+  {name:"GooglePlayカード 10000円分", note:""},
+  {name:"2026年ワーダイアニメイトくじ B賞 叶羽パーカー", note:""}
 ];
 
 function defaultState(){
