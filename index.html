@@ -159,6 +159,9 @@
       <button class="primary" id="finalizeBtn">落札確定 → 次の景品へ（全員に加算）</button>
       <button id="resetBtn">リセット（準備中に戻す）</button>
     </div>
+    <div class="row" style="margin-top:8px">
+      <button id="clearPlayersBtn">参加者を全員削除（テスト参加者の掃除用）</button>
+    </div>
     <p class="hint">
       落札確定で、落札者の残ポイントから落札額が引かれて次の景品に進み、全員に加算ポイントが付くよ。
       入札が無いまま確定すると流札になる。最後（10番目）を確定すると終了。
@@ -515,6 +518,13 @@ function gmFinalize(){
     }
   }, err => showMsg(err || "確定したよ。次の景品へ！", !err));
 }
+function gmClearPlayers(){
+  if(!confirm("参加者を全員削除する？ 入札・結果も消えて準備中に戻るよ（景品とポイント設定は残る）")) return;
+  store.transact(s => {
+    s.players = {}; s.currentBid = null; s.results = [];
+    s.phase = "setup"; s.round = 0;
+  }, err => showMsg(err || "参加者を全員削除したよ", !err));
+}
 function gmReset(){
   if(!confirm("リセットする？ 結果と入札が消えて準備中に戻るよ（参加者は残る）")) return;
   store.transact(s => {
@@ -549,6 +559,7 @@ function buildGmForm(){
   $("startBtn").addEventListener("click", gmStart);
   $("finalizeBtn").addEventListener("click", gmFinalize);
   $("resetBtn").addEventListener("click", gmReset);
+  $("clearPlayersBtn").addEventListener("click", gmClearPlayers);
   const saved = localStorage.getItem(CONFIG_KEY);
   if(saved) $("configInput").value = saved;
   $("saveConfigBtn").addEventListener("click", () => {
