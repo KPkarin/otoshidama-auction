@@ -373,6 +373,7 @@
         <button class="small" data-plus="100">現在額+100</button>
         <button class="small" id="allInBtn">全額</button>
       </div>
+      <p class="hint">入札した人は、落札できなくても確定後に100 pt消費されるよ。</p>
     </div>
     <div class="msg" id="msg"></div>
   </section>
@@ -387,6 +388,18 @@
     <h3>落札履歴</h3>
     <ul class="history" id="historyList" style="margin:0;padding-left:20px">
       <li class="hint">まだなし</li>
+    </ul>
+  </section>
+
+  <!-- ルール -->
+  <section class="wide">
+    <h2>ルール</h2>
+    <ul style="margin:0;padding-left:20px;line-height:1.9">
+      <li>最初に全員へ <b><span id="ruleInitial">1,000</span> pt</b> 配布。これが所持金だよ。</li>
+      <li>景品は全10種。価値の低い順に 1 → 10 で競っていくよ。</li>
+      <li>その景品で金額を提示（入札）した人は、落札できなくても確定後に<b>全員 100 pt 消費</b>されるよ（落札者は落札額に加えて100 pt。残高が足りない場合は0止まり）。</li>
+      <li>次の景品の発表時に、全員へ <b><span id="ruleBonus">500</span> pt</b> 配布されるよ。</li>
+      <li>落札回数に上限なし。何個でも落札できるよ。</li>
     </ul>
   </section>
 
@@ -426,7 +439,7 @@
       <button id="clearPlayersBtn">参加者を全員削除（テスト参加者の掃除用）</button>
     </div>
     <p class="hint">
-      落札確定で、落札者の残ポイントから落札額が引かれて次の景品に進み、全員に加算ポイントが付くよ。
+      落札確定で、落札者の残ポイントから落札額が引かれ、その景品で入札した全員（落札者含む）から100 pt消費されて次の景品に進み、全員に加算ポイントが付くよ。
       入札が無いまま確定すると流札になる。最後（10番目）を確定すると終了。
       ポイントの手動調整は参加者表の名前をクリック（GMのみ）。
     </p>
@@ -494,6 +507,7 @@ const DEFAULT_PRIZES = [
   {name:"2026年ワーダイアニメイトくじ B賞 叶羽パーカー", note:""}
 ];
 
+const BID_FEE = 100; // 入札者全員が確定後に消費するポイント
 function defaultState(){
   return {
     phase:"setup",           // setup | bidding | finished
@@ -503,6 +517,7 @@ function defaultState(){
     roundBonus:500,
     players:{},              // id -> {name, points, joinedAt}
     currentBid:null,         // {playerId, amount, at}
+    roundBidders:{},         // このラウンドで入札した人 id -> true（確定時に全員BID_FEE消費）
     results:[],              // {round, prize, winnerId, winnerName, amount}
     updatedAt:Date.now()
   };
@@ -514,6 +529,9 @@ function normalize(s){
   while(s.prizes.length < 10) s.prizes.push({name:"景品"+(s.prizes.length+1), note:""});
   s.prizes = s.prizes.slice(0,10);
   s.players = s.players || {};
+  s.roundBidders = (s.roundBidders && typeof s.roundBidders === "object" && !Array.isArray(s.roundBidders)) ? s.roundBidders : {};
+  if(s.phase === "bidding" && s.currentBid && s.currentBid.playerId)
+    s.roundBidders[s.currentBid.playerId] = true; // 旧状態からの移行でも最高額の人は入札者として数える
   s.results = Array.isArray(s.results) ? s.results : [];
   s.initialPoints = Number(s.initialPoints) || 0;
   s.roundBonus = Number(s.roundBonus) || 0;
@@ -769,8 +787,10 @@ function showSoldWindow(r, finished){
   $("soldPrize").textContent = "第" + (r.round + 1) + "景品「" + r.prize + "」";
   $("soldWinner").textContent = won ? "👑 " + r.winnerName + " さん" : "入札なし";
   $("soldAmount").textContent = won ? fmt(r.amount) + " pt" : "";
-  $("soldSub").textContent = finished ? "全10景品が終了したよ。お疲れさま！"
-    : (won ? "おめでとう！次の景品へ進むよ" : "次の景品へ進むよ");
+  const feeNote = r.bidderCount ? "入札者" + r.bidderCount + "人から各" + fmt(r.bidFee || BID_FEE) + " pt消費済み。" : "";
+  $("soldSub").textContent = finished
+    ? feeNote + "全10景品が終了したよ。お疲れさま！"
+    : feeNote + "全員に" + fmt(state.roundBonus) + " pt配布して次の景品へ進むよ" + (won ? "。おめでとう！" : "");
   const ov = $("soldOverlay");
   ov.classList.remove("show"); void ov.offsetWidth; ov.classList.add("show");
   if(won){
@@ -835,6 +855,8 @@ function render(){
   checkPrizeIntro(s);
   updateBgm();
 
+  if($("ruleInitial")) $("ruleInitial").textContent = fmt(s.initialPoints);
+  if($("ruleBonus")) $("ruleBonus").textContent = fmt(s.roundBonus);
   const me = myId ? s.players[myId] : null;
   $("joinBox").classList.toggle("hidden", !!me);
   $("bidBox").classList.toggle("hidden", !me);
@@ -850,7 +872,7 @@ function render(){
     .sort((a,b) => b[1].points - a[1].points);
   $("playersBody").innerHTML = players.length ? players.map(([id,p]) =>
     `<tr class="${id===myId?"me":""}${s.phase==="bidding"&&s.currentBid&&s.currentBid.playerId===id?" leader":""}">
-       <td>${IS_GM ? `<a href="#" data-adjust="${id}" title="クリックでポイント調整">${esc(p.name)}</a>` : esc(p.name)}${id===myId?"（自分）":""}</td>
+       <td>${IS_GM ? `<a href="#" data-adjust="${id}" title="クリックでポイント調整">${esc(p.name)}</a>` : esc(p.name)}${id===myId?"（自分）":""}${s.phase==="bidding"&&s.roundBidders&&s.roundBidders[id]?" 🎯入札済":""}</td>
        <td class="num">${fmt(p.points)} pt</td>
        <td class="num">${wins[id]||0}</td>
      </tr>`).join("")
@@ -862,7 +884,7 @@ function render(){
   $("historyList").innerHTML = s.results.length ? s.results.map(r =>
     `<li>第${r.round+1}景品「${esc(r.prize)}」→ ${
       r.winnerName ? `<b>${esc(r.winnerName)}</b> さんが ${fmt(r.amount)} pt で落札` : "流札"
-    }</li>`).join("")
+    }${r.bidderCount ? `（入札者${r.bidderCount}人・各${fmt(r.bidFee || BID_FEE)} pt消費）` : ""}</li>`).join("")
     : `<li class="hint">まだなし</li>`;
 
   // 景品一覧
@@ -914,6 +936,8 @@ function bid(amount){
       return "現在額（" + fmt(s.currentBid.amount) + " pt）より高く入れてね";
     if(amount > me.points) return "残ポイント（" + fmt(me.points) + " pt）を超えてるよ";
     s.currentBid = {playerId:id, amount, at:Date.now()};
+    s.roundBidders = s.roundBidders || {};
+    s.roundBidders[id] = true;
   }, err => showMsg(err || (fmt(amount) + " pt で入札したよ！"), !err));
 }
 
@@ -949,7 +973,7 @@ function gmStart(){
   store.transact(s => {
     readGmSettings(s);
     Object.values(s.players).forEach(p => p.points = s.initialPoints);
-    s.phase = "bidding"; s.round = 0; s.currentBid = null; s.results = [];
+    s.phase = "bidding"; s.round = 0; s.currentBid = null; s.roundBidders = {}; s.results = [];
   }, err => { gmFormDirty = false; showMsg(err || "競り開始！第1景品からだよ", !err); });
 }
 function gmFinalize(){
@@ -957,8 +981,9 @@ function gmFinalize(){
   const prize = s0.prizes[s0.round];
   const bidNow = s0.currentBid;
   const winner = bidNow ? s0.players[bidNow.playerId] : null;
+  const bidderCount = Object.keys(s0.roundBidders || {}).length;
   const label = winner
-    ? `「${prize.name}」を ${winner.name} さんが ${fmt(bidNow.amount)} pt で落札で確定する？`
+    ? `「${prize.name}」を ${winner.name} さんが ${fmt(bidNow.amount)} pt で落札で確定する？（入札者${bidderCount}人全員から${BID_FEE} pt消費）`
     : `「${prize.name}」は入札なし。流札で次へ進む？`;
   if(!confirm(label)) return;
   store.transact(s => {
@@ -966,13 +991,22 @@ function gmFinalize(){
     const b = s.currentBid;
     const w = b ? s.players[b.playerId] : null;
     if(b && w) w.points = Math.max(0, w.points - b.amount);
+    // 入札した全員（落札者含む・落札できなかった人も）からBID_FEE消費。残高不足は0止まり
+    const bidders = Object.keys(s.roundBidders || {});
+    if(b && b.playerId && !bidders.includes(b.playerId)) bidders.push(b.playerId);
+    bidders.forEach(id => {
+      if(s.players[id]) s.players[id].points = Math.max(0, s.players[id].points - BID_FEE);
+    });
     s.results.push({
       round:s.round, prize:s.prizes[s.round].name,
       winnerId: w ? b.playerId : null,
       winnerName: w ? w.name : null,
-      amount: b ? b.amount : 0
+      amount: b ? b.amount : 0,
+      bidderCount: bidders.length,
+      bidFee: BID_FEE
     });
     s.currentBid = null;
+    s.roundBidders = {};
     if(s.round >= 9){ s.phase = "finished"; }
     else{
       s.round += 1;
@@ -983,14 +1017,14 @@ function gmFinalize(){
 function gmClearPlayers(){
   if(!confirm("参加者を全員削除する？ 入札・結果も消えて準備中に戻るよ（景品とポイント設定は残る）")) return;
   store.transact(s => {
-    s.players = {}; s.currentBid = null; s.results = [];
+    s.players = {}; s.currentBid = null; s.roundBidders = {}; s.results = [];
     s.phase = "setup"; s.round = 0;
   }, err => showMsg(err || "参加者を全員削除したよ", !err));
 }
 function gmReset(){
   if(!confirm("リセットする？ 結果と入札が消えて準備中に戻るよ（参加者は残る）")) return;
   store.transact(s => {
-    s.phase = "setup"; s.round = 0; s.currentBid = null; s.results = [];
+    s.phase = "setup"; s.round = 0; s.currentBid = null; s.roundBidders = {}; s.results = [];
     Object.values(s.players).forEach(p => p.points = s.initialPoints);
   }, err => showMsg(err || "リセットしたよ", !err));
 }
