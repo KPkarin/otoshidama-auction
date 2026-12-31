@@ -64,7 +64,6 @@
   .hidden{display:none!important}
   details{margin-top:10px} summary{cursor:pointer;font-weight:700;font-size:14px}
   .history li{margin-bottom:6px;font-size:14px}
-  footer{text-align:center;color:var(--muted);font-size:12px;padding:8px 16px 28px;line-height:1.7}
   code{background:#f5f5f4;padding:1px 5px;border-radius:5px}
 
   /* ===== 豪華オークション装飾 ===== */
@@ -438,7 +437,7 @@
       <button id="resetBtn">リセット（準備中に戻す）</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <button id="clearPlayersBtn">参加者を全員削除（テスト参加者の掃除用）</button>
+      <button id="clearPlayersBtn">参加者を全員削除</button>
     </div>
     <p class="hint">
       落札確定で、落札者の残ポイントから落札額が引かれ、その景品で入札した全員（落札者含む）から100 pt消費されて次の景品に進み、全員に加算ポイントが付くよ。
@@ -446,37 +445,15 @@
       ポイントの手動調整は参加者表の名前をクリック（GMのみ）。
     </p>
 
-    <details>
-      <summary>Firebase設定（マルチ同期用）</summary>
-      <p class="hint">
-        Firebaseコンソールの <code>firebaseConfig</code> をここに貼って保存すると、このブラウザでは同期モードになるよ。
-        ただし参加者全員のブラウザで同期するには、<code>index.html</code> 冒頭の
-        <code>FIREBASE_CONFIG</code> に同じ設定を埋め込んで公開するのが本命（README参照）。
-        未設定の間はローカルデモモード（同じブラウザのタブ間だけ同期）で動く。
-      </p>
-      <textarea id="configInput" placeholder='{"apiKey":"...","authDomain":"...","databaseURL":"https://....firebaseio.com","projectId":"...","appId":"..."}'></textarea>
-      <div class="row" style="margin-top:8px">
-        <button class="small gold" id="saveConfigBtn">設定を保存して再読込</button>
-        <button class="small" id="clearConfigBtn">設定を消してデモに戻す</button>
-      </div>
-    </details>
   </section>
 </main>
 
-<footer>
-  参加者用URLはそのまま、GMはURL末尾に <code>?gm=1</code> を付けて開いてね。<br>
-  部屋を分けたいときは <code>?room=部屋名</code>（GMは <code>?gm=1&amp;room=部屋名</code>）。
-</footer>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 "use strict";
-/* ============================================================
-   Firebase設定：マルチ同期する場合はここに自分の firebaseConfig を
-   埋め込んでから GitHub Pages に公開してね（README参照）。
-   プレースホルダのままならローカルデモモードで動く。
-   ============================================================ */
+/* 接続設定 */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCIW-w9rO_Owd2Zj5gNv3fd-myDxthrJnQ",
   authDomain: "otoshidama-2e5ff.firebaseapp.com",
@@ -491,7 +468,7 @@ const FIREBASE_CONFIG = {
 
 const params = new URLSearchParams(location.search);
 const IS_GM = params.get("gm") === "1";
-const ROOM = (params.get("room") || "otoshidama").replace(/[.#$\[\]\/]/g, "-");
+const ROOM = (params.get("r") || params.get("room") || "otoshidama").replace(/[.#$\[\]\/]/g, "-");
 const CONFIG_KEY = "otoshidama_firebase_config";
 const PLAYER_KEY = "otoshidama_player_" + ROOM;
 const DEMO_KEY = "otoshidama_demo_state_" + ROOM;
@@ -551,7 +528,7 @@ const esc = t => String(t ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => Number(n||0).toLocaleString("ja-JP");
 
-/* ---------- 保存層：Firebase or ローカルデモ ---------- */
+/* ---------- 保存層 ---------- */
 function loadConfig(){
   try{
     const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || "null");
@@ -598,19 +575,19 @@ const store = {
 
 function initStore(){
   const badge = document.getElementById("modeBadge");
+  badge.textContent = IS_GM ? "GM" : "";
+  badge.style.display = IS_GM ? "" : "none";
   if(config && window.firebase){
     try{
       firebase.initializeApp(config);
       dbRef = firebase.database().ref("rooms/" + ROOM);
-      badge.textContent = (IS_GM ? "GMモード" : "参加者モード") + "／Firebase同期中（部屋: " + ROOM + "）";
       dbRef.on("value", snap => { state = normalize(snap.val()); render(); },
-        err => showMsg("Firebase接続エラー: " + err.message, false));
+        err => showMsg("接続エラー: " + err.message, false));
       return;
     }catch(e){
-      showMsg("Firebase初期化に失敗したためデモモードで起動: " + e.message, false);
+      showMsg("接続に失敗したよ: " + e.message, false);
     }
   }
-  badge.textContent = (IS_GM ? "GMモード" : "参加者モード") + "／ローカルデモ（このブラウザ内だけ）";
   state = normalize(JSON.parse(localStorage.getItem(DEMO_KEY) || "null"));
   window.addEventListener("storage", e => {
     if(e.key === DEMO_KEY){ state = normalize(JSON.parse(e.newValue || "null")); render(); }
@@ -1082,18 +1059,6 @@ function gmReset(){
   }, err => showMsg(err || "リセットしたよ", !err));
 }
 
-/* ---------- Firebase設定の貼り付け ---------- */
-function parseConfig(text){
-  text = text.trim();
-  try{ return JSON.parse(text); }catch(e){}
-  // const firebaseConfig = { ... }; 形式からも拾う
-  const obj = {};
-  for(const key of ["apiKey","authDomain","databaseURL","projectId","storageBucket","messagingSenderId","appId"]){
-    const m = text.match(new RegExp(key + '\\s*:\\s*["\']([^"\']+)["\']'));
-    if(m) obj[key] = m[1];
-  }
-  return obj.databaseURL ? obj : null;
-}
 
 /* ---------- 初期化 ---------- */
 function buildGmForm(){
@@ -1109,18 +1074,6 @@ function buildGmForm(){
   $("finalizeBtn").addEventListener("click", gmFinalize);
   $("resetBtn").addEventListener("click", gmReset);
   $("clearPlayersBtn").addEventListener("click", gmClearPlayers);
-  const saved = localStorage.getItem(CONFIG_KEY);
-  if(saved) $("configInput").value = saved;
-  $("saveConfigBtn").addEventListener("click", () => {
-    const cfg = parseConfig($("configInput").value);
-    if(!cfg){ showMsg("configを読み取れなかった。databaseURLが入ってるか確認してね", false); return; }
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
-    location.reload();
-  });
-  $("clearConfigBtn").addEventListener("click", () => {
-    localStorage.removeItem(CONFIG_KEY);
-    location.reload();
-  });
 }
 
 $("soldCloseBtn").addEventListener("click", hideSoldWindow);
