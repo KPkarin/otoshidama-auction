@@ -215,7 +215,7 @@
   #soldFlash{position:fixed;inset:0;background:#fff7cc;opacity:0;pointer-events:none;z-index:1000}
   #soldFlash.go{animation:soldFlash .9s ease-out}
   @keyframes soldFlash{0%{opacity:0}12%{opacity:.95}100%{opacity:0}}
-  #soldOverlay{position:fixed;inset:0;z-index:1001;display:none;align-items:center;justify-content:center;
+  #soldOverlay{position:fixed;inset:0;z-index:1003;display:none;align-items:center;justify-content:center;
     background:rgba(26,5,5,.72);backdrop-filter:blur(3px);padding:18px}
   #soldOverlay.show{display:flex}
   .sold-window{max-width:560px;width:100%;text-align:center;border-radius:26px;padding:34px 26px 26px;
@@ -524,17 +524,23 @@ function defaultState(){
     updatedAt:Date.now()
   };
 }
+function asArray(v){
+  if(Array.isArray(v)) return v;
+  if(v && typeof v === "object")
+    return Object.keys(v).filter(k => /^\d+$/.test(k)).sort((a,b) => a-b).map(k => v[k]);
+  return [];
+}
 function normalize(s){
   const d = defaultState();
   if(!s || typeof s !== "object") return d;
-  s.prizes = Array.isArray(s.prizes) && s.prizes.length ? s.prizes : d.prizes;
+  s.prizes = asArray(s.prizes).length ? asArray(s.prizes) : d.prizes;
   while(s.prizes.length < 10) s.prizes.push({name:"景品"+(s.prizes.length+1), note:""});
   s.prizes = s.prizes.slice(0,10);
   s.players = s.players || {};
   s.roundBidders = (s.roundBidders && typeof s.roundBidders === "object" && !Array.isArray(s.roundBidders)) ? s.roundBidders : {};
   if(s.phase === "bidding" && s.currentBid && s.currentBid.playerId)
     s.roundBidders[s.currentBid.playerId] = true; // 旧状態からの移行でも最高額の人は入札者として数える
-  s.results = Array.isArray(s.results) ? s.results : [];
+  s.results = asArray(s.results).filter(r => r && typeof r === "object");
   s.initialPoints = Number(s.initialPoints) || 0;
   s.roundBonus = Number(s.roundBonus) || 0;
   s.round = Math.min(Math.max(Number(s.round)||0, 0), 9);
@@ -699,6 +705,7 @@ const DRUM_SRC = "data:audio/mpeg;base64,SUQzBAAAAAAANFRJVDIAAAAHAAADU0UxMTQAVFN
 const BGM_VOLUME = 0.55;
 const bgm = new Audio(BGM_SRC); bgm.loop = true; bgm.volume = BGM_VOLUME; bgm.preload = "auto";
 const drum = new Audio(DRUM_SRC); drum.volume = 0.95; drum.preload = "auto";
+const soldSe = new Audio(DRUM_SRC); soldSe.volume = 0.95; soldSe.preload = "auto"; // 落札SE（SE114）
 let audioUnlocked = false;
 let audioMuted = false;
 let bgmPlayPending = false;
@@ -727,7 +734,7 @@ function updateBgm(){
   }
 }
 function unlockAudio(){
-  if(!audioUnlocked){ audioUnlocked = true; try{ drum.load(); }catch(e){} }
+  if(!audioUnlocked){ audioUnlocked = true; try{ drum.load(); soldSe.load(); }catch(e){} }
   updateBgm();
 }
 // どの操作でも解錠＆再生を再試行する（自動再生制限・読み込み待ち対策）
@@ -738,7 +745,7 @@ document.addEventListener("visibilitychange", () => { if(!document.hidden) updat
 $("muteBtn").addEventListener("click", () => {
   audioMuted = !audioMuted;
   try{ localStorage.setItem("otoshidama-muted", audioMuted ? "1" : "0"); }catch(e){}
-  if(audioMuted){ drum.pause(); }
+  if(audioMuted){ drum.pause(); soldSe.pause(); }
   else { audioUnlocked = true; } // ONにした操作自体で確実に再生開始
   updateMuteBtn(); updateBgm();
 });
@@ -792,15 +799,25 @@ function hidePrizeIntro(){
 $("introOverlay").addEventListener("click", hidePrizeIntro);
 
 /* ---------- 落札演出・確定ウィンドウ ---------- */
-let lastResultsLen = undefined; // undefined=初回render（既存結果では出さない）
+let lastSoldKey = undefined; // undefined=初回render
 let soldTimer = null;
+function soldKey(r){ return r ? [r.round, r.prize, r.winnerId || "", r.amount || 0, r.at || ""].join(":") : null; }
 function checkSold(s){
-  const len = s.results.length;
-  if(lastResultsLen === undefined){ lastResultsLen = len; return; }
-  const prev = lastResultsLen;
-  lastResultsLen = len;
-  if(len <= prev) return; // リセット等では出さない
-  showSoldWindow(s.results[len - 1], s.phase === "finished");
+  const latest = s.results.length ? s.results[s.results.length - 1] : null;
+  const key = soldKey(latest);
+  if(lastSoldKey === undefined){
+    lastSoldKey = key;
+    // 開いた直後（再読み込み・途中参加）でも、直近に確定した分は見せる
+    if(latest && latest.at && Date.now() - latest.at < 20000)
+      showSoldWindow(latest, s.phase === "finished");
+    return;
+  }
+  if(key === lastSoldKey) return;
+  const prev = lastSoldKey;
+  lastSoldKey = key;
+  if(!latest) return; // リセット等では出さない
+  if(prev === null || s.results.length > 1 || latest.at) // 新規確定（GM・参加者共通）
+    showSoldWindow(latest, s.phase === "finished");
 }
 function showSoldWindow(r, finished){
   if(!r) return;
@@ -816,6 +833,12 @@ function showSoldWindow(r, finished){
     : feeNote + "全員に" + fmt(state.roundBonus) + " pt配布して次の景品へ進むよ" + (won ? "。おめでとう！" : "");
   const ov = $("soldOverlay");
   ov.classList.remove("show"); void ov.offsetWidth; ov.classList.add("show");
+  if(won && audioUnlocked && !audioMuted){
+    bgm.volume = 0.15;
+    try{ soldSe.currentTime = 0; }catch(e){}
+    soldSe.play().catch(() => {});
+    setTimeout(() => { if(!$("introOverlay").classList.contains("show")) bgm.volume = BGM_VOLUME; }, 5400);
+  }
   if(won){
     const fl = $("soldFlash");
     fl.classList.remove("go"); void fl.offsetWidth; fl.classList.add("go");
@@ -1032,7 +1055,8 @@ function gmFinalize(){
       winnerName: w ? w.name : null,
       amount: b ? b.amount : 0,
       bidderCount: bidders.length,
-      bidFee: BID_FEE
+      bidFee: BID_FEE,
+      at: Date.now()
     });
     s.currentBid = null;
     s.roundBidders = {};
