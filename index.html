@@ -513,6 +513,12 @@ function normalize(s){
   s.prizes = asArray(s.prizes).length ? asArray(s.prizes) : d.prizes;
   while(s.prizes.length < 10) s.prizes.push({name:"景品"+(s.prizes.length+1), note:""});
   s.prizes = s.prizes.slice(0,10);
+  // 旧仮景品のまま初期化された部屋は、開始前なら確定景品へ置き換える
+  const oldPlaceholder = /お菓子詰め合わせ|図書カード|コンビニギフト|ゲーム内課金カード|高級お菓子|Amazonギフト券|ワイヤレスイヤホン|人気ゲームソフト|大本命・豪華景品/;
+  const genericCount = s.prizes.filter(p => /^景品\d+$/.test(String(p && p.name || ""))).length;
+  if((!s.phase || s.phase === "setup") && !asArray(s.results).length &&
+     (s.prizes.some(p => oldPlaceholder.test(String(p && p.name || ""))) || genericCount >= 5))
+    s.prizes = JSON.parse(JSON.stringify(DEFAULT_PRIZES));
   s.players = s.players || {};
   s.roundBidders = (s.roundBidders && typeof s.roundBidders === "object" && !Array.isArray(s.roundBidders)) ? s.roundBidders : {};
   if(s.phase === "bidding" && s.currentBid && s.currentBid.playerId)
