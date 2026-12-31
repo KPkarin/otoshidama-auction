@@ -112,6 +112,7 @@
   tr.leader{background:linear-gradient(90deg,#fef3c7,#fde68a);font-weight:800}
   tr.leader td:first-child::before{content:"👑 "}
   tr.current{background:linear-gradient(90deg,#fef3c7,#fde68a)}
+  tr.secret{color:var(--muted)}
   /* ===== 入札吹き出し ===== */
   #bidBubble{position:fixed;left:50%;top:16%;transform:translate(-50%,-50%) scale(0);
     z-index:999;pointer-events:none;text-align:center;max-width:92vw;
@@ -396,7 +397,7 @@
     <h2>ルール</h2>
     <ul style="margin:0;padding-left:20px;line-height:1.9">
       <li>最初に全員へ <b><span id="ruleInitial">1,000</span> pt</b> 配布。これが所持金だよ。</li>
-      <li>景品は全10種。価値の低い順に 1 → 10 で競っていくよ。</li>
+      <li>景品は全10種。価値の低い順に 1 → 10 で競っていくよ。中身は最初は全部伏せられていて、その景品の発表で初めて公開されるよ。</li>
       <li>その景品で金額を提示（入札）した人は、落札できなくても確定後に<b>全員 100 pt 消費</b>されるよ（落札者は落札額に加えて100 pt。残高が足りない場合は0止まり）。</li>
       <li>次の景品の発表時に、全員へ <b><span id="ruleBonus">500</span> pt</b> 配布されるよ。</li>
       <li>落札回数に上限なし。何個でも落札できるよ。</li>
@@ -824,6 +825,10 @@ function confettiRain(count){
   }
 }
 
+// 景品が公開済みか（GMは常時全公開。参加者は競り中の景品まで、終了後は全部）
+function prizeRevealed(s,i){
+  return IS_GM || s.phase === "finished" || (s.phase === "bidding" && i <= s.round);
+}
 function render(){
   const s = state;
   const prize = s.prizes[s.round];
@@ -849,6 +854,7 @@ function render(){
     $("bidAmount").textContent = "0 pt";
   }
   if(s.phase === "finished") $("prizeVisual").textContent = "🏆";
+  else if(s.phase === "setup") $("prizeVisual").textContent = "🎁"; // 開始前は伏せる
   else setPrizeVisual($("prizeVisual"), prize.name);
   checkBidBubble(s);
   checkSold(s);
@@ -890,10 +896,11 @@ function render(){
   // 景品一覧
   $("prizesBody").innerHTML = s.prizes.map((p,i) => {
     const r = s.results.find(x => x.round === i);
-    const cls = r ? "done" : (s.phase==="bidding" && i===s.round ? "current" : "");
+    const revealed = prizeRevealed(s,i);
+    const cls = r ? "done" : (s.phase==="bidding" && i===s.round ? "current" : (revealed ? "" : "secret"));
     const result = r ? (r.winnerName ? esc(r.winnerName)+" さん（"+fmt(r.amount)+" pt）" : "流札")
-                     : (s.phase==="bidding" && i===s.round ? "競り中…" : "");
-    return `<tr class="${cls}"><td>${i+1}</td><td>${esc(p.name)}</td><td>${esc(p.note||"")}</td><td>${result}</td></tr>`;
+                     : (s.phase==="bidding" && i===s.round ? "競り中…" : (revealed ? "" : "未発表"));
+    return `<tr class="${cls}"><td>${i+1}</td><td>${revealed ? esc(p.name) : "？？？"}</td><td>${revealed ? esc(p.note||"") : ""}</td><td>${result}</td></tr>`;
   }).join("");
 
   // GMフォーム（編集中は上書きしない）
